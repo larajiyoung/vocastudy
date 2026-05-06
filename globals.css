@@ -1,0 +1,509 @@
+'use client'
+import { useState, useRef, useCallback } from "react";
+import * as XLSX from "xlsx";
+
+
+
+// ── Sample data ────────────────────────────────────────────────────────────
+const SAMPLE_WORDS = [
+  { korean: "회의", chinese: "会议", english: "Meeting" },
+  { korean: "통역", chinese: "翻译", english: "Interpretation" },
+  { korean: "계약서", chinese: "合同", english: "Contract" },
+  { korean: "협상", chinese: "谈判", english: "Negotiation" },
+  { korean: "프레젠테이션", chinese: "演示文稿", english: "Presentation" },
+  { korean: "마감일", chinese: "截止日期", english: "Deadline" },
+  { korean: "예산", chinese: "预算", english: "Budget" },
+  { korean: "목표", chinese: "目标", english: "Goal" },
+  { korean: "성과", chinese: "成果", english: "Achievement" },
+  { korean: "보고서", chinese: "报告", english: "Report" },
+  { korean: "일정", chinese: "日程", english: "Schedule" },
+  { korean: "의사결정", chinese: "决策", english: "Decision Making" },
+  { korean: "파트너십", chinese: "合作伙伴关系", english: "Partnership" },
+  { korean: "시장분석", chinese: "市场分析", english: "Market Analysis" },
+  { korean: "전략", chinese: "战略", english: "Strategy" },
+  { korean: "투자", chinese: "投资", english: "Investment" },
+  { korean: "수익", chinese: "收益", english: "Revenue" },
+  { korean: "혁신", chinese: "创新", english: "Innovation" },
+  { korean: "품질관리", chinese: "质量管理", english: "Quality Control" },
+  { korean: "공급망", chinese: "供应链", english: "Supply Chain" },
+];
+
+// ── 예문 + 뜻 DB ───────────────────────────────────────────────────────────
+const WORD_DATA = {
+  "회의":       { meaning: "여러 사람이 모여 안건을 논의하는 자리", ko: "오늘 오후 3시에 개발팀 전체 회의가 예정되어 있으니 참석해 주세요.", zh: "今天下午3点有全体开发团队会议，请务必出席。" },
+  "통역":       { meaning: "서로 다른 언어를 사용하는 사람 사이에서 말을 옮겨주는 것", ko: "이번 기술 협력 미팅에는 한중 통역이 필요합니다.", zh: "本次技术合作会议需要韩中口译。" },
+  "계약서":     { meaning: "양측이 합의한 내용을 법적으로 기록한 문서", ko: "계약서에 서명하기 전에 법무팀의 검토를 받아야 합니다.", zh: "在签署合同之前，需要经过法务团队的审查。" },
+  "협상":       { meaning: "서로 원하는 조건을 조율해 합의점을 찾는 과정", ko: "공급사와의 가격 협상이 이번 주 안으로 마무리될 예정입니다.", zh: "与供应商的价格谈判预计将在本周内完成。" },
+  "프레젠테이션": { meaning: "정보나 아이디어를 청중 앞에서 시각 자료와 함께 발표하는 것", ko: "내일 임원진 앞에서 신제품 프레젠테이션을 진행할 예정입니다.", zh: "明天将在高管面前进行新产品演示汇报。" },
+  "마감일":     { meaning: "작업이나 제출을 완료해야 하는 최종 날짜", ko: "이번 프로젝트의 마감일은 다음 달 15일로 확정되었습니다.", zh: "本次项目的截止日期已确定为下个月15号。" },
+  "예산":       { meaning: "특정 목적을 위해 미리 계획된 지출 금액", ko: "내년도 R&D 예산을 20% 늘리는 방향으로 검토 중입니다.", zh: "正在研究将明年研发预算增加20%的方向。" },
+  "목표":       { meaning: "달성하고자 하는 구체적인 결과나 수치", ko: "이번 분기 매출 목표를 달성하기 위해 전 팀이 협력하고 있습니다.", zh: "全团队正在合作，以实现本季度的销售目标。" },
+  "성과":       { meaning: "노력이나 활동을 통해 얻어낸 결과나 실적", ko: "지난 분기 기술 개발팀의 성과가 기대치를 훨씬 뛰어넘었습니다.", zh: "上一季度技术开发团队的成果远超预期。" },
+  "보고서":     { meaning: "조사나 업무 결과를 정리해 상대방에게 전달하는 문서", ko: "주간 기술 진행 보고서를 매주 금요일까지 제출해 주세요.", zh: "请每周五前提交每周技术进展报告。" },
+  "일정":       { meaning: "해야 할 일들의 순서와 시간을 미리 정해놓은 계획", ko: "출장 일정이 변경되어 화요일 대신 수요일에 출발합니다.", zh: "出差日程有变，将在周三而非周二出发。" },
+  "의사결정":   { meaning: "여러 선택지 중 최선의 방향을 판단하고 결정하는 행위", ko: "이 사안은 경영진 승인이 필요한 중요한 의사결정입니다.", zh: "此事项需要管理层审批，是重要的决策事项。" },
+  "파트너십":   { meaning: "두 주체가 공동의 이익을 위해 협력하는 관계", ko: "중국 현지 기업과의 파트너십 체결로 시장 진입이 수월해질 것입니다.", zh: "与中国本地企业建立合作伙伴关系将便利市场进入。" },
+  "시장분석":   { meaning: "특정 시장의 규모·경쟁·트렌드 등을 체계적으로 조사하는 것", ko: "철저한 시장분석 없이는 진출 전략을 수립하기 어렵습니다.", zh: "没有彻底的市场分析，很难制定进入策略。" },
+  "전략":       { meaning: "목표를 달성하기 위한 장기적이고 체계적인 계획", ko: "글로벌 확장을 위한 중장기 전략을 수립할 필요가 있습니다.", zh: "有必要制定面向全球扩张的中长期战略。" },
+  "투자":       { meaning: "미래의 이익을 기대하며 자금을 특정 분야에 넣는 것", ko: "신기술 분야에 대한 투자를 단계적으로 확대할 계획입니다.", zh: "计划逐步扩大对新技术领域的投资。" },
+  "수익":       { meaning: "사업이나 투자 활동을 통해 얻은 이익", ko: "이번 신제품 출시로 올해 수익이 크게 향상될 것으로 기대합니다.", zh: "预计此次新产品上市将大幅提升今年的收益。" },
+  "혁신":       { meaning: "기존 방식을 완전히 새롭게 바꿔 가치를 창출하는 것", ko: "지속적인 혁신 없이는 급변하는 시장에서 살아남기 어렵습니다.", zh: "在瞬息万变的市场中，没有持续创新很难生存。" },
+  "품질관리":   { meaning: "제품이나 서비스가 일정 수준 이상의 품질을 유지하도록 관리하는 과정", ko: "생산 라인 전체에 걸쳐 철저한 품질관리 시스템이 도입되었습니다.", zh: "整个生产线引入了严格的质量管理系统。" },
+  "공급망":     { meaning: "제품이 원자재에서 최종 소비자에 이르기까지 거치는 모든 단계", ko: "글로벌 공급망 불안정으로 인해 부품 조달에 차질이 생기고 있습니다.", zh: "由于全球供应链不稳定，零部件采购出现了障碍。" },
+};
+
+async function fetchWordData(korean, chinese, english) {
+  if (WORD_DATA[korean]) return WORD_DATA[korean];
+  try {
+    const res = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: "claude-sonnet-4-20250514",
+        max_tokens: 400,
+        messages: [{ role: "user", content: `단어: "${korean}"(${chinese}, ${english})\n다음 JSON만 응답(마크다운 없이):\n{"meaning":"한국어로 쉽고 간결하게 한 문장","ko":"엔지니어링 회의 상황 한국어 예문","zh":"위 예문의 중국어 번역"}` }],
+      }),
+    });
+    const data = await res.json();
+    const text = data.content?.map(b => b.text || "").join("") || "";
+    return JSON.parse(text.replace(/```json|```/g, "").trim());
+  } catch {
+    return {
+      meaning: `${english} — 비즈니스 현장에서 자주 쓰이는 용어`,
+      ko: `이번 회의에서 "${korean}"에 대해 논의할 예정입니다.`,
+      zh: `本次会议将讨论"${chinese}"相关事项。`,
+    };
+  }
+}
+
+// ── Helpers ────────────────────────────────────────────────────────────────
+function shuffleArray(arr) {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+// 방향: "ko-zh" (한국어 문제 → 중국어+영어 정답)
+//       "zh-ko" (중국어 문제 → 한국어+영어 정답)
+function buildSession(wordBank) {
+  return shuffleArray(wordBank)
+    .slice(0, Math.min(15, wordBank.length))
+    .map(word => ({
+      word,
+      direction: Math.random() < 0.5 ? "ko-zh" : "zh-ko",
+      reinsert: false,
+    }));
+}
+
+// ── Progress Bar ───────────────────────────────────────────────────────────
+function ProgressBar({ current, total }) {
+  const pct = total > 0 ? Math.round((current / total) * 100) : 0;
+  return (
+    <div style={{ width: "100%", marginBottom: 14 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, fontWeight: 700, marginBottom: 5, color: "#e05a8a" }}>
+        <span>💕 {current} / {total} 단어</span><span>{pct}%</span>
+      </div>
+      <div style={{ width: "100%", height: 10, borderRadius: 99, background: "#fde0ec" }}>
+        <div style={{ height: 10, borderRadius: 99, width: `${pct}%`, background: "linear-gradient(90deg,#f093fb,#f5576c)", transition: "width 0.5s ease" }} />
+      </div>
+    </div>
+  );
+}
+
+// ── Tap Hint ───────────────────────────────────────────────────────────────
+function TapHint({ text }) {
+  return (
+    <div style={{
+      display: "inline-flex", alignItems: "center", gap: 7, marginTop: 18,
+      padding: "9px 20px", borderRadius: 99,
+      background: "rgba(255,255,255,0.68)",
+      border: "2px solid rgba(255,255,255,0.95)",
+      boxShadow: "0 3px 12px rgba(0,0,0,0.1)",
+      fontSize: 13, fontWeight: 800, color: "#5d2c6d",
+    }}>
+      <span style={{ fontSize: 16 }}>👆</span>{text}
+    </div>
+  );
+}
+
+// ── Upload Screen ──────────────────────────────────────────────────────────
+function UploadScreen({ onData, currentCount }) {
+  const [dragging, setDragging] = useState(false);
+  const [msg, setMsg] = useState("");
+  const inputRef = useRef();
+
+  const parseFile = async (file) => {
+    setMsg("⏳ 파일 읽는 중...");
+    try {
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        try {
+          const wb = XLSX.read(e.target.result, { type: "array" });
+          const ws = wb.Sheets[wb.SheetNames[0]];
+          const rows = XLSX.utils.sheet_to_json(ws, { header: 1 });
+          const words = [];
+          for (let i = 1; i < rows.length; i++) {
+            const r = rows[i];
+            if (!r || r.length < 2) continue;
+            const korean = String(r[0] || "").trim();
+            const chinese = String(r[1] || "").trim();
+            const english = String(r[2] || "").trim();
+            if (!korean && !chinese) continue;
+            words.push({ korean, chinese, english });
+          }
+          if (!words.length) { setMsg("❌ 단어를 찾을 수 없어요!"); return; }
+          setMsg(`✅ ${words.length}개 단어 로드 완료!`);
+          setTimeout(() => onData(words), 700);
+        } catch (err) { setMsg("❌ 파싱 오류: " + err.message); }
+      };
+      reader.readAsArrayBuffer(file);
+    } catch { setMsg("❌ XLSX 로드 실패."); }
+  };
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 20, maxWidth: 480, margin: "0 auto", padding: "32px 0" }}>
+      <div style={{ textAlign: "center" }}>
+        <div style={{ fontSize: 48, marginBottom: 8 }}>❤️✨</div>
+        <h2 style={{ fontSize: 22, fontWeight: 900, color: "#e05a8a", margin: 0 }}>엑셀 파일 업로드</h2>
+        <p style={{ fontSize: 13, color: "#c0477a", marginTop: 6 }}>A열(한국어) · B열(중국어) · C열(영어) — 3열이면 충분!</p>
+        {currentCount > 0 && <span style={{ display: "inline-block", marginTop: 6, padding: "2px 12px", borderRadius: 99, background: "#fde0ec", color: "#e05a8a", fontSize: 12 }}>현재 {currentCount}개 단어</span>}
+      </div>
+      <div
+        onClick={() => inputRef.current.click()}
+        onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(e) => { e.preventDefault(); setDragging(false); parseFile(e.dataTransfer.files[0]); }}
+        style={{ width: "100%", background: dragging ? "#fff0f6" : "#fff", borderRadius: 24, border: `3px dashed ${dragging ? "#f5576c" : "#f4a0c0"}`, padding: "40px 24px", textAlign: "center", cursor: "pointer", transition: "all 0.2s", boxSizing: "border-box" }}>
+        <div style={{ fontSize: 36, marginBottom: 10 }}>📂</div>
+        <p style={{ fontWeight: 700, color: "#e05a8a", margin: 0 }}>클릭하거나 파일을 끌어다 놓으세요</p>
+        <p style={{ fontSize: 12, color: "#f093a0", marginTop: 4 }}>.xlsx, .xls 파일 지원</p>
+        <input ref={inputRef} type="file" accept=".xlsx,.xls" style={{ display: "none" }} onChange={(e) => e.target.files[0] && parseFile(e.target.files[0])} />
+      </div>
+      {msg && <div style={{ padding: "8px 20px", borderRadius: 16, background: "#fde0ec", color: "#c0447a", fontWeight: 700, fontSize: 14 }}>{msg}</div>}
+      <div style={{ width: "100%", borderRadius: 20, padding: 16, background: "#fff8fb", border: "2px solid #fde0ec", fontSize: 12, color: "#c0477a", boxSizing: "border-box" }}>
+        <p style={{ fontWeight: 700, color: "#e05a8a", marginBottom: 8, marginTop: 0 }}>📋 엑셀 형식 안내 (3열만!)</p>
+        <table style={{ width: "100%", textAlign: "center", borderCollapse: "collapse" }}>
+          <thead><tr style={{ borderBottom: "1px solid #fde0ec" }}>
+            {["A열 (한국어)", "B열 (중국어)", "C열 (영어)"].map(h => <th key={h} style={{ padding: "4px 0" }}>{h}</th>)}
+          </tr></thead>
+          <tbody><tr><td style={{ padding: "4px 0" }}>회의</td><td>会议</td><td>Meeting</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+// ── Result Screen ──────────────────────────────────────────────────────────
+function ResultScreen({ stats, onRestart, onHome }) {
+  const { known, confused, unknown: unk, total } = stats;
+  const score = Math.round((known / total) * 100);
+  const emoji = score >= 80 ? "🏆" : score >= 50 ? "💗" : "💪";
+  return (
+    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 24, padding: "40px 0", textAlign: "center" }}>
+      <div style={{ fontSize: 64 }}>{emoji}</div>
+      <h2 style={{ fontSize: 28, fontWeight: 900, color: "#e05a8a", margin: 0 }}>세션 완료!</h2>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12, width: "100%", maxWidth: 340 }}>
+        {[
+          { label: "알고 있어요", val: known, icon: "✅", color: "#22c55e" },
+          { label: "헷갈려요", val: confused, icon: "🤔", color: "#f59e0b" },
+          { label: "몰라요", val: unk, icon: "❓", color: "#ef4444" },
+        ].map(({ label, val, icon, color }) => (
+          <div key={label} style={{ borderRadius: 20, padding: "16px 8px", background: "#fff8fb", border: `2px solid ${color}40` }}>
+            <div style={{ fontSize: 22 }}>{icon}</div>
+            <div style={{ fontSize: 24, fontWeight: 900, color }}>{val}</div>
+            <div style={{ fontSize: 11, color: "#c0477a" }}>{label}</div>
+          </div>
+        ))}
+      </div>
+      <div style={{ fontSize: 16, fontWeight: 700, color: "#e05a8a" }}>
+        정확도 {score}% {score >= 80 ? "👏 훌륭해요!" : "💪 계속 노력해봐요!"}
+      </div>
+      <div style={{ display: "flex", gap: 12 }}>
+        <button onClick={onRestart} style={{ padding: "12px 24px", borderRadius: 20, fontWeight: 900, color: "#fff", border: "none", cursor: "pointer", background: "linear-gradient(135deg,#f093fb,#f5576c)", fontSize: 15 }}>🔁 다시 공부하기</button>
+        <button onClick={onHome} style={{ padding: "12px 24px", borderRadius: 20, fontWeight: 700, background: "#fde0ec", color: "#e05a8a", border: "none", cursor: "pointer", fontSize: 15 }}>🏠 홈으로</button>
+      </div>
+    </div>
+  );
+}
+
+// ── Word Card ──────────────────────────────────────────────────────────────
+// flip 0 = 앞면(문제 단어)
+// flip 1 = 뒷면(대응어 + 영어 보조 + 뜻)
+// flip 2 = 예문 한국어
+// flip 3 = 예문 중국어 → 평가 버튼 표시
+function WordCard({ item, onKnown, onConfused, onUnknown, onBack, cardIndex, totalCards, canGoBack }) {
+  const { word, direction } = item;
+  const [flip, setFlip] = useState(0);
+  const [wordData, setWordData] = useState(null);
+  const [loading, setLoading] = useState(false);
+
+  // 방향에 따라 앞/뒤 결정
+  // ko-zh: 앞=한국어, 뒤=중국어(크게) + 영어(보조)
+  // zh-ko: 앞=중국어, 뒤=한국어(크게) + 영어(보조)
+  const isKoZh = direction === "ko-zh";
+  const frontText  = isKoZh ? word.korean  : word.chinese;
+  const frontFlag  = isKoZh ? "🇰🇷" : "🇨🇳";
+  const frontLabel = isKoZh ? "한국어" : "중국어";
+  const mainAnsText  = isKoZh ? word.chinese : word.korean;
+  const mainAnsFlag  = isKoZh ? "🇨🇳" : "🇰🇷";
+  const mainAnsLabel = isKoZh ? "중국어" : "한국어";
+  const dirBadge = isKoZh ? "한 → 중" : "중 → 한";
+
+  const handleCardClick = async () => {
+    if (flip === 0) { setFlip(1); return; }
+    if (flip === 1) {
+      setFlip(2);
+      if (!wordData) {
+        setLoading(true);
+        const d = await fetchWordData(word.korean, word.chinese, word.english);
+        setWordData(d);
+        setLoading(false);
+      }
+      return;
+    }
+    if (flip === 2) setFlip(3);
+  };
+
+  const bgColors = [
+    "linear-gradient(135deg,#ffecd2,#fcb69f)",
+    "linear-gradient(135deg,#f7a8c4,#f9d4e8)",
+    "linear-gradient(135deg,#84fab0,#8fd3f4)",
+    "linear-gradient(135deg,#84fab0,#8fd3f4)",
+  ];
+
+  const btnBase = {
+    flex: 1, padding: "13px 4px", borderRadius: 20, fontWeight: 800, border: "none",
+    cursor: "pointer", display: "flex", flexDirection: "column", alignItems: "center",
+    gap: 4, fontSize: 12, color: "#fff",
+  };
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 14, width: "100%" }}>
+      <ProgressBar current={cardIndex} total={totalCards} />
+
+      {/* 뒤로가기 + 방향 뱃지 */}
+      <div style={{ width: "100%", display: "flex", alignItems: "center", minHeight: 34 }}>
+        {canGoBack ? (
+          <button onClick={onBack} style={{ display: "flex", alignItems: "center", gap: 6, padding: "6px 14px", borderRadius: 99, border: "2px solid #fde0ec", cursor: "pointer", fontWeight: 700, fontSize: 13, background: "rgba(255,255,255,0.75)", color: "#e05a8a" }}>
+            ← 이전
+          </button>
+        ) : <div />}
+        <div style={{ marginLeft: "auto", padding: "4px 14px", borderRadius: 99, background: "rgba(255,255,255,0.75)", border: "1.5px solid #fde0ec", fontSize: 12, fontWeight: 700, color: "#c0447a" }}>
+          {frontFlag} {dirBadge} {mainAnsFlag}
+        </div>
+      </div>
+
+      {/* 카드 */}
+      <div
+        onClick={flip < 3 ? handleCardClick : undefined}
+        style={{
+          width: "100%", minHeight: 280, borderRadius: 32, padding: "28px 24px",
+          background: bgColors[flip], boxShadow: "0 8px 32px rgba(240,100,150,0.18)",
+          cursor: flip < 3 ? "pointer" : "default",
+          display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center",
+          textAlign: "center", position: "relative", overflow: "hidden",
+          transition: "background 0.45s", userSelect: "none", boxSizing: "border-box",
+        }}>
+        <div style={{ position: "absolute", width: 160, height: 160, borderRadius: "50%", background: "rgba(255,255,255,0.13)", top: -40, right: -30, pointerEvents: "none" }} />
+
+        {/* ── flip 0: 문제 단어 ── */}
+        {flip === 0 && <>
+          <span style={{ fontSize: 12, fontWeight: 700, padding: "3px 14px", borderRadius: 99, background: "rgba(255,255,255,0.55)", color: "#c0447a", marginBottom: 18 }}>
+            {frontFlag} {frontLabel}
+          </span>
+          <span style={{ fontSize: frontText.length > 8 ? 36 : 52, fontWeight: 900, color: "#5d1a35", lineHeight: 1.15 }}>
+            {frontText}
+          </span>
+          <TapHint text="탭하여 정답 확인" />
+        </>}
+
+        {/* ── flip 1: 정답 — 대응어(크게) + 영어(보조, 작게) + 뜻 ── */}
+        {flip === 1 && <>
+          {/* 문제 단어 소환 (작게, 희미하게) */}
+          <div style={{ fontSize: 13, color: "rgba(100,30,60,0.5)", fontWeight: 600, marginBottom: 10 }}>
+            {frontFlag} {frontText}
+          </div>
+
+          {/* 대응어 메인 */}
+          <div style={{ width: "100%", padding: "14px 18px", borderRadius: 20, background: "rgba(255,255,255,0.45)", marginBottom: 10, boxSizing: "border-box" }}>
+            <div style={{ fontSize: 11, fontWeight: 700, color: "rgba(100,30,60,0.6)", marginBottom: 4 }}>{mainAnsFlag} {mainAnsLabel}</div>
+            <div style={{ fontSize: mainAnsText.length > 8 ? 28 : 38, fontWeight: 900, color: "#5d1a35", lineHeight: 1.2 }}>
+              {mainAnsText}
+            </div>
+          </div>
+
+          {/* 영어 보조 — 항상 표시 */}
+          <div style={{ width: "100%", padding: "10px 18px", borderRadius: 16, background: "rgba(255,255,255,0.32)", boxSizing: "border-box" }}>
+            <div style={{ fontSize: 11, fontWeight: 700, color: "rgba(100,30,60,0.55)", marginBottom: 2 }}>🇺🇸 영어</div>
+            <div style={{ fontSize: 18, fontWeight: 700, color: "#3a1a4a" }}>{word.english}</div>
+          </div>
+
+          <TapHint text="탭하여 예문 보기" />
+        </>}
+
+        {/* ── flip 2: 예문 첫 번째 언어 (방향에 따라) ── */}
+        {flip === 2 && <>
+          <span style={{ fontSize: 12, fontWeight: 700, color: "#065f46", marginBottom: 12 }}>💬 엔지니어링 회의 예문</span>
+          {loading
+            ? <span style={{ fontSize: 22 }}>✨ 생성 중...</span>
+            : <>
+              <div style={{ fontSize: 13, padding: "8px 14px", borderRadius: 14, background: "rgba(255,255,255,0.55)", color: "#065f46", marginBottom: 12, fontStyle: "italic", width: "100%", boxSizing: "border-box", textAlign: "left" }}>
+                📖 {wordData?.meaning}
+              </div>
+              {/* 한→중: 한국어 예문 먼저 / 중→한: 중국어 예문 먼저 */}
+              <div style={{ fontSize: 15, fontWeight: 700, padding: "12px 14px", borderRadius: 18, background: "rgba(255,255,255,0.62)", color: "#065f46", lineHeight: 1.75, textAlign: "left", width: "100%", boxSizing: "border-box" }}>
+                {isKoZh ? "🇰🇷" : "🇨🇳"} {isKoZh ? wordData?.ko : wordData?.zh}
+              </div>
+            </>}
+          {!loading && <TapHint text={isKoZh ? "탭하여 중국어 번역 보기" : "탭하여 한국어 번역 보기"} />}
+        </>}
+
+        {/* ── flip 3: 예문 두 번째 언어 (번역) ── */}
+        {flip === 3 && <>
+          <span style={{ fontSize: 12, fontWeight: 700, color: "#065f46", marginBottom: 10 }}>💬 엔지니어링 회의 예문</span>
+          <div style={{ fontSize: 13, padding: "8px 14px", borderRadius: 14, background: "rgba(255,255,255,0.55)", color: "#065f46", marginBottom: 8, fontStyle: "italic", width: "100%", boxSizing: "border-box", textAlign: "left" }}>
+            📖 {wordData?.meaning}
+          </div>
+          {/* 첫 번째 언어 */}
+          <div style={{ fontSize: 14, fontWeight: 700, padding: "10px 14px", borderRadius: 16, background: "rgba(255,255,255,0.55)", color: "#065f46", lineHeight: 1.7, textAlign: "left", width: "100%", boxSizing: "border-box", marginBottom: 8 }}>
+            {isKoZh ? "🇰🇷" : "🇨🇳"} {isKoZh ? wordData?.ko : wordData?.zh}
+          </div>
+          {/* 두 번째 언어 (번역) */}
+          <div style={{ fontSize: 14, padding: "10px 14px", borderRadius: 16, background: "rgba(255,255,255,0.4)", color: "#1e3a5f", lineHeight: 1.7, textAlign: "left", width: "100%", boxSizing: "border-box" }}>
+            {isKoZh ? "🇨🇳" : "🇰🇷"} {isKoZh ? wordData?.zh : wordData?.ko}
+          </div>
+          <div style={{ marginTop: 10, fontSize: 12, fontWeight: 700, color: "#065f46", opacity: 0.75 }}>
+            ✅ 아래 버튼으로 평가해주세요!
+          </div>
+        </>}
+      </div>
+
+      {/* 평가 버튼: flip 3에서만 */}
+      {flip === 3 && (
+        <div style={{ display: "flex", gap: 10, width: "100%" }}>
+          <button style={{ ...btnBase, background: "linear-gradient(135deg,#43e97b,#38f9d7)", boxShadow: "0 4px 14px rgba(67,233,123,0.32)" }}
+            onClick={(e) => { e.stopPropagation(); onKnown(); }}>
+            <span style={{ fontSize: 20 }}>✅</span>알고 있지롱!
+          </button>
+          <button style={{ ...btnBase, background: "linear-gradient(135deg,#f6d365,#fda085)", boxShadow: "0 4px 14px rgba(253,160,133,0.32)" }}
+            onClick={(e) => { e.stopPropagation(); onConfused(); }}>
+            <span style={{ fontSize: 20 }}>🤔</span>여전히 헷갈려
+          </button>
+          <button style={{ ...btnBase, background: "linear-gradient(135deg,#f093fb,#f5576c)", boxShadow: "0 4px 14px rgba(245,87,108,0.32)" }}
+            onClick={(e) => { e.stopPropagation(); onUnknown(); }}>
+            <span style={{ fontSize: 20 }}>❓</span>잘 모르겠어
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Study Session ──────────────────────────────────────────────────────────
+function StudySession({ wordBank, onDone }) {
+  const sessionItems = useRef(buildSession(wordBank));
+  const [queue, setQueue] = useState(() => [...sessionItems.current]);
+  const [pos, setPos]     = useState(0);
+  const [stats, setStats] = useState({ known: 0, confused: 0, unknown: 0, total: sessionItems.current.length });
+  const history = useRef([]);
+
+  const isDone = pos >= queue.length && queue.length > 0;
+
+  const advance = useCallback((kind) => {
+    history.current.push({ queue: [...queue], pos, stats: { ...stats } });
+    setStats(s => ({ ...s, [kind]: s[kind] + 1 }));
+    setQueue(prev => {
+      const next = [...prev];
+      const cur = prev[pos];
+      if (kind === "confused") next.splice(Math.min(pos + 10, next.length), 0, { ...cur, reinsert: true });
+      else if (kind === "unknown") next.splice(Math.min(pos + 5, next.length), 0, { ...cur, reinsert: true });
+      return next;
+    });
+    setPos(p => p + 1);
+  }, [queue, pos, stats]);
+
+  const goBack = useCallback(() => {
+    if (!history.current.length) return;
+    const prev = history.current.pop();
+    setQueue(prev.queue); setPos(prev.pos); setStats(prev.stats);
+  }, []);
+
+  if (isDone) return <ResultScreen stats={stats} onRestart={() => onDone("restart")} onHome={() => onDone("home")} />;
+  const current = queue[pos];
+  if (!current) return null;
+  const origShown = queue.slice(0, pos + 1).filter(q => !q.reinsert).length;
+
+  return (
+    <WordCard
+      key={`${pos}-${current.word.korean}-${current.direction}`}
+      item={current}
+      cardIndex={origShown}
+      totalCards={15}
+      canGoBack={history.current.length > 0}
+      onBack={goBack}
+      onKnown={() => advance("known")}
+      onConfused={() => advance("confused")}
+      onUnknown={() => advance("unknown")}
+    />
+  );
+}
+
+// ── Home Screen ────────────────────────────────────────────────────────────
+function HomeScreen({ wordCount, onStart, onUpload }) {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 28, padding: "40px 0", textAlign: "center" }}>
+      <div>
+        <div style={{ fontSize: 64, marginBottom: 8 }}>❤️</div>
+        <h1 style={{ fontSize: 36, fontWeight: 900, margin: 0, background: "linear-gradient(135deg,#f093fb,#f5576c)", WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent" }}>
+          공부해보카
+        </h1>
+        <p style={{ fontSize: 14, color: "#e05a8a", marginTop: 6 }}>통역사를 위한 한·중·영 단어 학습 앱 ✨</p>
+      </div>
+
+      <div style={{ padding: "6px 20px", borderRadius: 99, background: "#fde0ec", color: "#c0447a", fontSize: 14 }}>
+        💕 현재 <strong>{wordCount}</strong>개 단어 준비됨
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 12, width: "100%", maxWidth: 300 }}>
+        <button onClick={onStart} style={{ width: "100%", padding: "16px 0", borderRadius: 24, fontWeight: 900, fontSize: 18, color: "#fff", border: "none", cursor: "pointer", background: "linear-gradient(135deg,#f093fb,#f5576c)", boxShadow: "0 8px 24px rgba(240,100,150,0.4)" }}>
+          🚀 공부 시작!
+        </button>
+        <button onClick={onUpload} style={{ width: "100%", padding: "12px 0", borderRadius: 20, fontWeight: 700, fontSize: 15, background: "#fde0ec", color: "#e05a8a", border: "2px solid #f4a0c0", cursor: "pointer" }}>
+          📂 엑셀 파일 업로드
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ── App Root ───────────────────────────────────────────────────────────────
+export default function App() {
+  const [screen, setScreen]     = useState("home");
+  const [wordBank, setWordBank] = useState(SAMPLE_WORDS);
+  const [sessionKey, setSessionKey] = useState(0);
+
+  const handleDone = (action) => {
+    if (action === "restart") { setSessionKey(k => k + 1); setScreen("study"); }
+    else setScreen("home");
+  };
+
+  return (
+    <div style={{ minHeight: "100vh", background: "linear-gradient(135deg,#fff0f6 0%,#fce4f3 50%,#ede4ff 100%)", fontFamily: "'Noto Sans KR','PingFang SC','Apple SD Gothic Neo',sans-serif" }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "14px 20px", borderBottom: "2px solid #fde0ec" }}>
+        <button onClick={() => setScreen("home")} style={{ fontWeight: 900, fontSize: 20, border: "none", cursor: "pointer", background: "linear-gradient(135deg,#f093fb,#f5576c)", WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent" }}>
+          ❤️ 공부해보카
+        </button>
+        <button onClick={() => setScreen("upload")} style={{ padding: "6px 14px", borderRadius: 14, fontSize: 13, fontWeight: 700, background: "#fde0ec", color: "#e05a8a", border: "none", cursor: "pointer" }}>
+          📂 업로드
+        </button>
+      </div>
+      <div style={{ maxWidth: 500, margin: "0 auto", padding: "0 16px 40px" }}>
+        {screen === "home"   && <HomeScreen wordCount={wordBank.length} onStart={() => { setSessionKey(k => k + 1); setScreen("study"); }} onUpload={() => setScreen("upload")} />}
+        {screen === "study"  && <div style={{ paddingTop: 16 }}><StudySession key={sessionKey} wordBank={wordBank} onDone={handleDone} /></div>}
+        {screen === "upload" && <UploadScreen onData={w => { setWordBank(w); setScreen("home"); }} currentCount={wordBank.length} />}
+      </div>
+    </div>
+  );
+}
